@@ -6,6 +6,7 @@ import { mp4Duration } from "./mp4";
 /** Keep provider credentials scoped to a single async request or task. */
 export const cueCredential = new AsyncLocalStorage<{ id: string; key: string } | null>();
 const BASE = process.env.CUE_API_URL || "https://www.madebycue.dev";
+const APP_SLUG = process.env.MADEBYCUE_APP_SLUG || "recast-reel";
 
 export class HttpError extends Error {
   constructor(
@@ -102,7 +103,11 @@ export async function cueJson<T = Record<string, unknown>>(
   return (
     await upstream(path, {
       method: "POST",
-      headers: { "Content-Type": "application/json", ...headers },
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+        ...(path === "/api/v1/tasks" ? { "X-App-Slug": APP_SLUG } : {}),
+      },
       body: JSON.stringify(body),
     })
   ).json();
