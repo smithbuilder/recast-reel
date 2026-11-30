@@ -5,9 +5,9 @@ import { buildRequest } from "../lib/swap-api";
 import { readJsonBody } from "../lib/request-body";
 
 const user = "security-regression";
-const image = "https://www.madebycue.dev/api/media/image";
-const video = "https://www.madebycue.dev/api/media/video";
-function request(seconds = 60) {
+const image = "https://v3.fal.media/files/test/image.png";
+const video = "https://v3.fal.media/files/test/video.mp4";
+function request(seconds = 20) {
   return {
     kind: "swap", prompt: "Swap the man in blue",
     character: { url: image, token: mediaToken(user, image, 0, "image") },
@@ -17,9 +17,10 @@ function request(seconds = 60) {
 
 test("valid media produces the measured duration for pricing", () => {
   const built = buildRequest(user, request());
-  assert.equal(built.seconds, 60);
+  assert.equal(built.seconds, 20);
   assert.equal(built.kind, "swap");
-  if (built.kind === "swap") assert.equal(built.estimate.source_duration_seconds, 60);
+  assert.equal(built.endpoint, "minimax/h3-max/recast");
+  assert.deepEqual(built.task, { video_url: video, reference_image_urls: [image], prompt: "Swap the man in blue", resolution: "768P" });
 });
 test("an image signature cannot be reused as a zero-second video", () => {
   const input = request();
@@ -33,9 +34,9 @@ test("video signatures cannot be reused for reference images", () => {
   assert.throws(() => buildRequest(user, { kind: "generate", prompt: "Generate a scene", seconds: 5, references: [input.character] }), /reference images again/);
 });
 test("signed video durations must still satisfy server limits", () => {
-  for (const seconds of [0, -1, 39, 601, 60.5, Infinity, NaN])
-    assert.throws(() => buildRequest(user, request(seconds)), /40 seconds and 10 minutes/);
-  for (const seconds of [40, 600]) assert.equal(buildRequest(user, request(seconds)).seconds, seconds);
+  for (const seconds of [0, -1, 4, 31, 20.5, Infinity, NaN])
+    assert.throws(() => buildRequest(user, request(seconds)), /between 5 and 30 seconds/);
+  for (const seconds of [5, 30]) assert.equal(buildRequest(user, request(seconds)).seconds, seconds);
 });
 test("signatures are bound to the owner, duration, and upload MIME", () => {
   const token = mediaToken(user, video, 60, "video");

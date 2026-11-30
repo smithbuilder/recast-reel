@@ -38,7 +38,7 @@ export function CueKeyForm({ saved = false, onSaved }: { saved?: boolean; onSave
 
  return <form className="cue-key-form" onSubmit={save}>
    <label htmlFor={inputId}>{hasKey ? 'Replace your API key' : 'API key'}</label>
-   <input id={inputId} name="key" type="password" placeholder={hasKey ? 'API key saved' : 'Paste your MadeByCue API key'} autoComplete="off" spellCheck={false} required maxLength={1024} />
+   <input id={inputId} name="key" type="password" placeholder={hasKey ? 'API key saved' : 'Paste your fal.ai API key'} autoComplete="off" spellCheck={false} required maxLength={1024} />
    <div className="panel-actions">
     <button className="button-primary" disabled={busy}>{busy ? 'Saving…' : 'Save API key'}</button>
     {hasKey && (onSaved

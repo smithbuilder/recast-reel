@@ -80,7 +80,7 @@ export const swaps = pgTable('swaps', {
  idempotencyKey: text('idempotency_key').notNull(),
  prompt: text('prompt').notNull(),
  seconds: integer('seconds').notNull(),
- /** MadeByCue's price in US cents: the estimate until the task settles, then what it charged. */
+ /** Estimated provider price in US cents (fal publishes per-second rates). */
  costCents: integer('cost_cents').notNull().default(0),
  status: text('status').notNull().default('queued'),
  refunded: boolean('refunded').notNull().default(false),

@@ -1,18 +1,21 @@
 import { decryptCueKey, findCueKey } from "./cue-keys";
-import { localMode } from "./config";
 import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { NextRequest, NextResponse } from "next/server";
+import { cueCredential, HttpError, mediaToken, verifyMedia } from "./cue";
 import {
-  cueJson,
-  cueCredential,
-  HttpError,
-  mediaToken,
-  safeUploadUrl,
-  upstream,
-  uploadedVideoSeconds,
-  verifyMedia,
-} from "./cue";
+  estimateCents,
+  FAL_MODELS,
+  falInitiateUpload,
+  falOutput,
+  falPut,
+  falRefresh,
+  falSubmit,
+  falVideoSeconds,
+  signTarget,
+  verifyTarget,
+  type FalTask,
+} from "./fal";
 import { getDb } from "./db";
 import { swaps } from "./db/schema";
 import { GENERATE_RATIOS, GENERATE_SECONDS, MAX_REFERENCES, credits } from "./options";
@@ -112,7 +115,7 @@ async function refresh(row: typeof swaps.$inferSelect) {
   if (TERMINAL.includes(row.status)) return row;
   const db = await getDb();
   if (!row.taskId) {
-    // Never reached MadeByCue (its answer was lost and nobody retried):
+    // Never reached fal (its answer was lost and nobody retried):
     // after a while, stop holding its cost.
     if (Date.now() - row.createdAt.getTime() < 15 * 60 * 1000) return row;
     const [failed] = await db
@@ -122,22 +125,13 @@ async function refresh(row: typeof swaps.$inferSelect) {
       .returning();
     return failed ?? row;
   }
-  let task: Record<string, unknown>;
-  try {
-    task = await withTaskCredential(row, async () => (await upstream(`/api/v1/tasks/${row.taskId}`)).json());
-  } catch (error) {
-    // MadeByCue deletes tasks after 7 days; one that never finished is
-    // over, and its hold was released, so return its cost.
-    if (!(error instanceof HttpError && error.status === 404)) throw error;
-    task = { ...(row.task ?? {}), status: "expired" };
-  }
+  const task = await withTaskCredential(row, () => falRefresh(row.task as unknown as FalTask));
   const status = String(task.status);
   const [updated] = await db
     .update(swaps)
     .set({
       status,
-      task,
-      costCents: costCents(status, task.cost, row.costCents),
+      task: task as unknown as Record<string, unknown>,
       refunded: REFUNDABLE.includes(status) ? true : row.refunded,
       updatedAt: new Date(),
     })
@@ -146,41 +140,13 @@ async function refresh(row: typeof swaps.$inferSelect) {
   return updated ?? row;
 }
 
-const toCents = (usd: unknown) =>
-  typeof usd === "number" && Number.isFinite(usd) ? Math.ceil(usd * 100 - 1e-6) : null;
-
-/** What a task counts against the credit: what MadeByCue charged once it has
- * settled, and until then the larger of our estimate and the charge so far. */
-function costCents(status: string, cost: unknown, reserved: number) {
-  const { charged, held } = (cost ?? {}) as { charged?: unknown; held?: unknown };
-  const cents = toCents(charged);
-  if (cents === null) return reserved;
-  const settled = TERMINAL.includes(status) && !held;
-  return settled ? cents : Math.max(reserved, cents);
+/** fal publishes per-second prices but not a per-request charge, so the
+ * estimate is what a creation counts against the credit. */
+function estimatePrice(kind: "generate" | "swap", seconds: number, references: number) {
+  return { costCents: estimateCents(kind, seconds, references), requiredCredits: null as number | null };
 }
 
-/** MadeByCue's price for a task, in cents. Estimating is free and starts
- * nothing. */
-async function estimatePrice(estimate: Record<string, unknown>) {
-  const result = await cueJson<{
-    cost?: { estimated?: number | null };
-    initial_hold?: { amount?: number };
-    required_credits?: number | null;
-  }>("/api/v1/estimate", estimate);
-  const cents =
-    toCents(result.cost?.estimated) ?? toCents(result.initial_hold?.amount);
-  if (cents === null)
-    throw new HttpError("Couldn't price this video. Try again shortly.", 502);
-  const requiredCredits = result.required_credits;
-  return {
-    costCents: cents,
-    requiredCredits: typeof requiredCredits === "number" && Number.isSafeInteger(requiredCredits) && requiredCredits > 0
-      ? requiredCredits
-      : null,
-  };
-}
-
-/** Turn a request into the MadeByCue task, plus the body that prices it.
+/** Turn a request into the fal task input, plus what prices it.
  * Only signed media from this user is accepted. */
 export function buildRequest(userId: string, input: Record<string, unknown>) {
   const text =
@@ -204,20 +170,19 @@ export function buildRequest(userId: string, input: Record<string, unknown>) {
     )
       throw new HttpError("Upload the reference images again.");
     const task = {
-      model: "minimax-h3",
       prompt: text,
-      duration_seconds: seconds,
+      duration: seconds,
       aspect_ratio: ratio,
-      resolution: "768p",
-      audio: "generate",
-      reference_images: references.map((ref) => ref.url),
+      resolution: "768P",
+      ...(references.length ? { reference_image_urls: references.map((ref) => ref.url) } : {}),
     };
     return {
       kind: "generate" as const,
+      endpoint: FAL_MODELS.generate,
       seconds,
       prompt: text,
       task,
-      estimate: task,
+      references: references.length,
     };
   }
   const video = input.video as Record<string, unknown> | undefined;
@@ -235,21 +200,21 @@ export function buildRequest(userId: string, input: Record<string, unknown>) {
     !Number.isInteger(video.seconds) ||
     video.seconds < MIN_SWAP_SECONDS ||
     video.seconds > MAX_SWAP_SECONDS
-  ) throw new HttpError("Upload a video between 40 seconds and 10 minutes long.");
+  ) throw new HttpError(`Upload a video between ${MIN_SWAP_SECONDS} and ${MAX_SWAP_SECONDS} seconds long.`);
   const seconds = video.seconds;
   const task = {
-    model: "swap",
-    source_video: video.url,
-    reference_images: [character.url],
+    video_url: video.url,
+    reference_image_urls: [character.url],
     prompt,
+    resolution: "768P",
   };
   return {
     kind: "swap" as const,
+    endpoint: FAL_MODELS.swap,
     seconds,
     prompt,
     task,
-    // Only the estimate endpoint takes the source length.
-    estimate: { ...task, source_duration_seconds: seconds },
+    references: 1,
   };
 }
 
@@ -259,13 +224,14 @@ async function createSwap(req: NextRequest, userId: string) {
     throw new HttpError("A valid idempotency key is required.");
   const {
     kind,
+    endpoint,
     seconds,
     prompt,
     task: request,
-    estimate,
+    references,
   } = buildRequest(userId, await body(req));
   const credential = cueCredential.getStore();
-  const { costCents: cents, requiredCredits } = await estimatePrice(estimate);
+  const { costCents: cents, requiredCredits } = estimatePrice(kind, seconds, references);
   const db = await getDb();
   // Serialize reservations per user so two tabs can't overspend the credit.
   const reserved = await db.transaction(async (tx) => {
@@ -307,17 +273,13 @@ async function createSwap(req: NextRequest, userId: string) {
   if ((reserved.cueKeyId ?? null) !== (credential?.id ?? null))
     throw new HttpError("Your API key changed. Start a new creation.", 409);
   try {
-    const task = await cueJson<Record<string, unknown>>(
-      "/api/v1/tasks",
-      { ...request, include_billing_link: Boolean(credential) || localMode() },
-      { "Idempotency-Key": `swap-${reserved.id}` },
-    );
+    const task = await falSubmit(endpoint, request);
     const [row] = await db
       .update(swaps)
       .set({
         taskId: String(task.id),
         status: String(task.status),
-        task,
+        task: task as unknown as Record<string, unknown>,
         updatedAt: new Date(),
       })
       .where(eq(swaps.id, reserved.id))
@@ -333,7 +295,7 @@ async function createSwap(req: NextRequest, userId: string) {
         .where(eq(swaps.id, reserved.id));
     if (error instanceof HttpError && error.addCreditsUrl && requiredCredits !== null && error.missingCredits === undefined) {
       throw new HttpError(
-        `This video needs at least ${requiredCredits.toLocaleString("en-US")} MadeByCue credits (US$${(requiredCredits / 100).toFixed(2)}) available. Top up to keep creating.`,
+        `This video needs at least ${requiredCredits.toLocaleString("en-US")} credits (US$${(requiredCredits / 100).toFixed(2)}) available. Top up to keep creating.`,
         error.status,
         error.addCreditsUrl,
       );
@@ -374,16 +336,16 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
         return json(publicSwap(await createSwap(req, user.id)), 201);
       if (path === "swaps/estimate" && req.method === "POST") {
         if (!saved) await requirePlan(user.id);
-        const { estimate } = buildRequest(user.id, await body(req));
-        const { costCents } = await estimatePrice(estimate);
+        const { kind, seconds, references } = buildRequest(user.id, await body(req));
+        const { costCents } = estimatePrice(kind, seconds, references);
         return json({ costCents });
       }
 
       const match = path.match(
         /^swaps\/([0-9a-f-]{36})(?:\/outputs\/(\d{1,2}))?$/,
       );
-      // Deleting hides a finished video and blocks its output URLs. MadeByCue
-      // removes the files itself after 7 days; the cost keeps counting.
+      // Deleting hides a finished video and blocks its output URLs; the cost
+      // keeps counting.
       if (match && !match[2] && req.method === "DELETE") {
         const [row] = await db
           .update(swaps)
@@ -415,14 +377,9 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
         if (!row) throw new HttpError("Swap not found.", 404);
         if (!match[2]) return json(publicSwap(await refresh(row)));
         if (!row.taskId) throw new HttpError("This swap has no result yet.", 404);
-        const response = await withTaskCredential(row, () => upstream(
-          `/api/v1/tasks/${row.taskId}/outputs/${match[2]}`,
-          {
-            headers: req.headers.has("range")
-              ? { Range: req.headers.get("range")! }
-              : {},
-          },
-        ));
+        const output = ((row.task ?? {}) as { outputs?: { url?: string }[] }).outputs?.[Number(match[2])];
+        if (!output?.url) throw new HttpError("This swap has no result yet.", 404);
+        const response = await falOutput(output.url, req.headers.get("range"));
         const headers = new Headers({
           "Cache-Control": "private, no-store",
           "X-Content-Type-Options": "nosniff",
@@ -447,8 +404,8 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
         });
       }
 
-      // Direct uploads: the browser PUTs bytes to presigned storage URLs; this
-      // server only reserves, signs and confirms.
+      // Uploads: the browser PUTs bytes to uploads/put on this server, which
+      // streams them to a fal storage URL it reserved and signed.
       if (path === "uploads" && req.method === "POST") {
         if (!saved) await requirePlan(user.id);
         const input = await body(req);
@@ -462,76 +419,36 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
         if (
           !Number.isInteger(size) ||
           size <= 0 ||
-          size > (image ? 20 : 1024) * 1024 * 1024
+          size > (image ? 20 : 500) * 1024 * 1024
         )
           throw new HttpError(
-            image ? "Images must be under 20 MB." : "Videos must be under 1 GB.",
+            image ? "Images must be under 20 MB." : "Videos must be under 500 MB.",
             413,
           );
-        const reservation = await cueJson<{
-          key: string;
-          uploadUrl?: string;
-          multipart?: { uploadId: string; partSize: number; partCount: number };
-        }>("/api/media/request-upload", {
-          name: String(input.name || "upload").slice(0, 200),
-          mime,
-          size,
-        });
+        const reservation = await falInitiateUpload(String(input.name || "upload").slice(0, 200), mime);
+        const put = new URLSearchParams({ target: reservation.uploadUrl, mime, sig: signTarget(reservation.uploadUrl, mime) });
         return json(
           {
-            key: reservation.key,
-            token: uploadToken(user.id, reservation.key, mime),
-            uploadUrl: reservation.uploadUrl
-              ? safeUploadUrl(reservation.uploadUrl)
-              : undefined,
-            multipart: reservation.multipart,
+            key: reservation.fileUrl,
+            token: uploadToken(user.id, reservation.fileUrl, mime),
+            uploadUrl: `/api/swap/uploads/put?${put}`,
           },
           201,
         );
       }
-      if (path === "uploads/parts" && req.method === "POST") {
-        const input = await body(req);
-        const result = await cueJson<{
-          urls: { partNumber: number; url: string }[];
-        }>("/api/media/upload-parts", {
-          key: ownUpload(user.id, input),
-          uploadId: input.uploadId,
-          parts: input.parts,
-        });
-        return json({
-          urls: result.urls.map((part) => ({
-            partNumber: part.partNumber,
-            url: safeUploadUrl(part.url),
-          })),
-        });
-      }
-      if (path === "uploads/complete" && req.method === "POST") {
-        const input = await body(req, 256 * 1024);
-        return json(
-          await cueJson("/api/media/complete-upload", {
-            key: ownUpload(user.id, input),
-            uploadId: input.uploadId,
-            parts: input.parts,
-          }),
-        );
-      }
-      if (path === "uploads/abort" && req.method === "POST") {
-        const input = await body(req);
-        return json(
-          await cueJson("/api/media/abort-upload", {
-            key: ownUpload(user.id, input),
-            uploadId: input.uploadId,
-          }),
-        );
+      if (path === "uploads/put" && req.method === "PUT") {
+        const target = req.nextUrl.searchParams.get("target") ?? "";
+        const mime = req.nextUrl.searchParams.get("mime") ?? "";
+        if (![...IMAGE_TYPES, ...VIDEO_TYPES].includes(mime) || !verifyTarget(target, mime, req.nextUrl.searchParams.get("sig") ?? ""))
+          throw new HttpError("Upload not found. Start the upload again.", 404);
+        await falPut(target, mime, req.body, req.headers.get("content-length"));
+        return json({ uploaded: true });
       }
       if (path === "uploads/confirm" && req.method === "POST") {
         const input = await body(req);
-        const confirmed = await cueJson<{ url: string; mime?: string }>(
-          "/api/media/confirm",
-          { key: ownUpload(user.id, input) },
-        );
+        const confirmed = { url: ownUpload(user.id, input) };
         const expectedKind = IMAGE_TYPES.includes(String(input.mime)) ? "image" : "video";
-        if (input.kind !== expectedKind || (confirmed.mime && confirmed.mime !== input.mime))
+        if (input.kind !== expectedKind)
           throw new HttpError("The uploaded media type does not match. Upload it again.", 422);
         if (expectedKind === "image")
           return json({
@@ -539,13 +456,13 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
             seconds: 0,
             token: mediaToken(mediaOwner(user.id), confirmed.url, 0, "image"),
           });
-        const measured = await uploadedVideoSeconds(confirmed.url);
+        const measured = await falVideoSeconds(confirmed.url);
         if (
           measured < MIN_SWAP_SECONDS - 0.5 ||
           measured > MAX_SWAP_SECONDS + 0.5
         )
           throw new HttpError(
-            `Swaps need a video between ${MIN_SWAP_SECONDS} seconds and ${MAX_SWAP_SECONDS / 60} minutes long.`,
+            `Swaps need a video between ${MIN_SWAP_SECONDS} and ${MAX_SWAP_SECONDS} seconds long.`,
             422,
           );
         const seconds = Math.min(
@@ -571,7 +488,7 @@ export async function handleSwap(req: NextRequest, segments: string[]) {
           error instanceof HttpError
             ? error.missingCredits === undefined
               ? error.message
-              : `Add ${error.missingCredits.toLocaleString("en-US")} more MadeByCue credits (US$${(error.missingCredits / 100).toFixed(2)} in credit value) to keep creating.`
+              : `Add ${error.missingCredits.toLocaleString("en-US")} more credits (US$${(error.missingCredits / 100).toFixed(2)}) to keep creating.`
             : "Something went wrong. Please retry.",
       },
       status,

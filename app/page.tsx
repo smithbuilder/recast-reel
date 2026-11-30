@@ -60,7 +60,7 @@ export default async function Landing() {
     <section id="pricing" className="section" aria-labelledby="pricing-title">
      <div className="section-head" data-reveal>
       <h2 id="pricing-title">Pricing.</h2>
-      <p>Bring your own MadeByCue API key or subscribe for monthly credits.</p>
+      <p>Bring your own fal.ai API key or subscribe for monthly credits.</p>
      </div>
      <div className="pricing" data-reveal>
       <FreePlanCard>
@@ -99,7 +99,7 @@ export default async function Landing() {
         <figure><img src="/showcase/character-swap.jpg" alt="" /><figcaption>Swapped</figcaption></figure>
        </div>
        <h3><span className="pill pill-violet"><UserRound size={14} aria-hidden="true" /> Swap</span></h3>
-       <p><strong>Recast it.</strong> Upload a 40 second to 10 minute MP4 or MOV and pick a character. The motion, camera and lighting stay exactly as you shot them.</p>
+       <p><strong>Recast it.</strong> Upload a 5 to 30 second MP4 or MOV and pick a character. The motion, camera and lighting stay exactly as you shot them.</p>
       </article>
      </div>
      <ul className="feature-grid" data-reveal-group>

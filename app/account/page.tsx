@@ -32,9 +32,9 @@ export default async function Account() {
      <h2 id="billing-heading">Billing</h2>
      <section className="panel" id="api-key">
       <h3 className="billing-option-title">Bring your own API key</h3>
-      <p className="muted">This option is free in Recast Reel. MadeByCue, our video provider, bills you directly for generation.</p>
+      <p className="muted">This option is free in Recast Reel. fal.ai, our video provider, bills you directly for generation.</p>
       <CueKeyForm saved={Boolean(key)} />
-      <p className="cue-key-help muted">Need a key? <a href="https://www.madebycue.dev/keys" target="_blank" rel="noreferrer">Get one from MadeByCue ↗</a></p>
+      <p className="cue-key-help muted">Need a key? <a href="https://fal.ai/dashboard/keys" target="_blank" rel="noreferrer">Get one from fal.ai ↗</a></p>
      </section>
      {plan.billing ? (
       <section className="panel" aria-label="Pro subscription">
@@ -51,7 +51,7 @@ export default async function Account() {
      ) : (
       <section className="panel">
        <h3 className="billing-option-title">Local usage</h3>
-       <p className="muted">Running locally with billing off. {key ? "New videos use your saved MadeByCue key." : "Videos use the MadeByCue key in CUE_API_KEY."}</p>
+       <p className="muted">Running locally with billing off. {key ? "New videos use your saved fal.ai key." : "Videos use the fal.ai key in FAL_KEY."}</p>
        <div className="panel-actions"><Link href="/studio" className="button-primary">Open studio</Link></div>
       </section>
      )}

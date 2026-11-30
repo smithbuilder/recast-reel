@@ -39,9 +39,9 @@ export function StudioBillingOptions({
             <X size={18} aria-hidden="true" />
           </button>
         </header>
-        <p id="cue-key-dialog-intro">Set up your account on MadeByCue, then paste and save your API key here. MadeByCue bills you directly for video generation.</p>
-        <a className="button-quiet cue-key-provider-link" href="https://www.madebycue.dev/" target="_blank" rel="noreferrer" aria-label="Open madebycue.dev in a new tab">
-          Open madebycue.dev <ArrowUpRight size={16} aria-hidden="true" />
+        <p id="cue-key-dialog-intro">Set up your account on fal.ai, then paste and save your API key here. fal.ai bills you directly for video generation.</p>
+        <a className="button-quiet cue-key-provider-link" href="https://fal.ai/dashboard/keys" target="_blank" rel="noreferrer" aria-label="Open fal.ai in a new tab">
+          Open fal.ai <ArrowUpRight size={16} aria-hidden="true" />
         </a>
         <CueKeyForm onSaved={onKeySaved} />
       </dialog>

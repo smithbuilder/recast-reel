@@ -7,37 +7,33 @@ reference images, or upload a clip and swap a new character into it.
 
 Click the image to watch the character swap example from the landing page.
 
-## Run it locally
+## Run it locally (fal.ai fork)
 
-1. Get an API key from [madebycue.dev](https://www.madebycue.dev).
-2. Create a file named `.env.local` in this folder and add your key:
+This fork talks to [fal.ai](https://fal.ai) directly instead of MadeByCue:
 
-   ```
-   CUE_API_KEY=your-api-key
-   ```
+| Feature | fal model | Price (768p) |
+| --- | --- | --- |
+| Generate (text + up to 4 reference images, 5/10/15 s) | `minimax/h3/reference-to-video` | $0.06/s |
+| Character swap (5–30 s source, no shot over 15 s) | `minimax/h3-max/recast` | ≈$0.23/s ($0.085/s output + input-video tokens) |
 
-3. Install and start the app:
+1. Get a key at [fal.ai/dashboard/keys](https://fal.ai/dashboard/keys).
+2. Provide it as `FAL_KEY` in the environment (or `.env.local`).
+3. `npm install && npm run dev`, then open http://localhost:3000.
 
-   ```bash
-   npm install
-   npm run dev
-   ```
-
-4. Open http://localhost:3000 and start creating.
-
-You don't need a Recast Reel account or subscription; videos are charged to your MadeByCue API key. Local mode uses an embedded database in `.data/`.
+Override models with `FAL_GENERATE_MODEL` / `FAL_SWAP_MODEL`. Uploads stream through
+this server to fal storage. Local mode uses an embedded database in `.data/`.
 
 ## Run it in production
 
 Production adds accounts, a monthly plan and a hosted database. Users can also save their own
-MadeByCue API key in Account and pay MadeByCue directly for generation. Saved keys are encrypted
+fal.ai API key in Account and pay fal directly for generation. Saved keys are encrypted
 using the server’s `BETTER_AUTH_SECRET`. Keep that secret stable so saved keys and existing jobs
 remain accessible. The app requires
 the services below to be configured. See `.env.example` for each setting.
 
 | Service                                | Used for               | Settings                                                                                                                        |
 | -------------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| [MadeByCue](https://www.madebycue.dev) | Making the videos      | `CUE_API_KEY`                                                                                                                   |
+| [fal.ai](https://fal.ai)               | Making the videos      | `FAL_KEY`                                                                                                                       |
 | [Neon](https://neon.tech) (Postgres)   | Database               | `DATABASE_URL`                                                                                                                  |
 | [Resend](https://resend.com)           | Sign-in emails         | `RESEND_API_KEY`, `EMAIL_FROM`                                                                                                  |
 | [Freemius](https://freemius.com)       | Monthly subscription | `FREEMIUS_PRODUCT_ID`, `FREEMIUS_API_KEY`, `FREEMIUS_SECRET_KEY`, `FREEMIUS_PUBLIC_KEY`, `FREEMIUS_SANDBOX` |

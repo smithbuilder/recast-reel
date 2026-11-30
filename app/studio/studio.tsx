@@ -38,8 +38,8 @@ type Prepared = { body: Record<string, unknown>; costCents: number; key: string 
 
 const SWAP_PROMPT = "Swap [specify the character to replace, e.g. the man in a blue suit] in the video with [describe the person in your reference image].";
 
-const MIN_SECONDS = 40,
-  MAX_SECONDS = 600;
+const MIN_SECONDS = 5,
+  MAX_SECONDS = 30;
 
 function localDuration(file: File): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -212,8 +212,8 @@ export function Studio({
     try {
       const length = await localDuration(file);
       if (length < MIN_SECONDS - 0.5)
-        return setError("Choose a video at least 40 seconds long.");
-      // Every swap source goes through the trimmer to pick its 40 seconds to 10 minutes.
+        return setError("Choose a video at least 5 seconds long.");
+      // Every swap source goes through the trimmer to pick its 5 to 30 seconds.
       setTrimming({ file, duration: length });
     } catch (err) {
       setError(
@@ -448,7 +448,7 @@ export function Studio({
                           <button
                             className="media-tile video-upload"
                             aria-label="Upload a video"
-                            title="Upload a 40 second to 10 minute video"
+                            title="Upload a 5 to 30 second video"
                             onClick={() => videoInput.current?.click()}
                           >
                             {clip ? (
@@ -459,7 +459,7 @@ export function Studio({
                                 preload="metadata"
                               />
                             ) : (
-                              <span className="upload-cue"><Film size={25} strokeWidth={1.5} /><span>Add video</span><small>40 sec – 10 min</small></span>
+                              <span className="upload-cue"><Film size={25} strokeWidth={1.5} /><span>Add video</span><small>5 – 30 sec</small></span>
                             )}
                           </button>
                           {clip && (
@@ -632,7 +632,7 @@ export function Studio({
                         ) : (
                           <>
                             This costs about ${(prepared.costCents / 100).toFixed(2)}{" "}
-                            on your MadeByCue API key.
+                            on your fal.ai key.
                           </>
                         )}
                       </p>
@@ -675,7 +675,7 @@ export function Studio({
             <div className="credit-topup">
               <p role="alert">{error instanceof SwapError ? error.message : error}</p>
               <a className="button-primary" href={addCreditsUrl} target="_blank" rel="noopener noreferrer">
-                Add credits on MadeByCue
+                Add credits on fal.ai
               </a>
             </div>
           )}

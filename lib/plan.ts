@@ -6,9 +6,9 @@ import { findCueKey } from "./cue-keys";
 import { swaps, user_fs_entitlement } from './db/schema';
 
 
-// MadeByCue character swaps accept 40–600 second sources.
-export const MIN_SWAP_SECONDS = 40;
-export const MAX_SWAP_SECONDS = 600;
+// fal's H3 Max Recast accepts 5–30 second sources (no single shot over 15 s).
+export const MIN_SWAP_SECONDS = 5;
+export const MAX_SWAP_SECONDS = 30;
 
 export type PlanStatus = {
  /** False when running locally without Freemius: no credit limit, the API key pays. */

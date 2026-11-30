@@ -13,7 +13,7 @@ export async function PUT(req: Request) {
   if (!session) throw new HttpError('Sign in to continue.', 401);
   const { key } = await readJsonBody(req, 4096);
   const value = typeof key === 'string' ? key.trim() : '';
-  if (!/^[!-~]{1,1024}$/.test(value)) throw new HttpError('Enter a valid MadeByCue API key.');
+  if (!/^[!-~]{1,1024}$/.test(value)) throw new HttpError('Enter a valid fal.ai API key.');
   await saveCueKey(session.user.id, value);
   return Response.json({ saved: true }, { headers });
  } catch (error) {
